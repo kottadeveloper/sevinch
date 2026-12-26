@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Sevinch 🩷</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  canvas{width:min(100vw,56.25vh);width:min(100vw,56.25dvh);height:auto;display:block;background:#000}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// Меняйте тут: имя на бирке и цвета
+const NAME = "Sevinch";
+const LABEL = "Special for " + NAME;
+const PAL = {
+  peonyDark:[210,85,145], peonyLight:[255,225,238],
+  leafDark:[25,80,45], leafLight:[80,160,95],
+  wrapDark:[60,42,48], wrapLight:[200,165,165],
+  bowDark:[215,110,150], bowLight:[255,190,210],
+  petal:[255,190,212], text:[255,214,232]
+};
+
+const W = 1080, H = 1920, CELL = 9;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const glow = document.createElement('canvas'); glow.width = W/3; glow.height = H/3;
+const gctx = glow.getContext('2d');
+const RAMP = " .,:-=+*o#%@";
+const rnd = (a,b)=>a+Math.random()*(b-a);
+const mix = (a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+const PIVOT = {x:540, y:1180};
+
+const pts = [], seen = new Map(); // {x,y,ch,col,delay,sx,sy}
+function add(x,y,b,c1,c2,t,delay){
+  b = Math.max(0,Math.min(1,b));
+  const ch = RAMP[1+Math.floor(b*(RAMP.length-2))];
+  // quantize color to 8 steps so drawing groups by fillStyle
+  const q = Math.round(Math.max(0,Math.min(1,t))*7)/7;
+  const p={x,y,ch,col:`rgb(${mix(c1,c2,q)})`,delay,sx:rnd(0,W),sy:rnd(-300,H*0.7)};
+  const key=x+','+y; // one glyph per cell: later layers cover earlier ones
+  if(seen.has(key)) pts[seen.get(key)]=p; else { seen.set(key,pts.length); pts.push(p); }
+}
+function cells(x0,y0,x1,y1,fn){
+  for(let y=Math.floor(y0/CELL)*CELL;y<y1;y+=CELL)
+    for(let x=Math.floor(x0/CELL)*CELL;x<x1;x+=CELL) fn(x,y);
+}
+
+// --- leaves (behind the flowers)
+const leaves = [];
+for(const a of [-1.95,-1.5,-1.1]){
+  leaves.push({cx:540+Math.cos(a)*250, cy:470+Math.sin(a)*250, a, L:rnd(70,90), Wd:rnd(22,28)});
+}
+for(const l of leaves){
+  cells(l.cx-l.L,l.cy-l.L,l.cx+l.L,l.cy+l.L,(x,y)=>{
+    const dx=x-l.cx, dy=y-l.cy, c=Math.cos(-l.a), s=Math.sin(-l.a);
+    const u=(dx*c-dy*s)/l.L, v=(dx*s+dy*c)/l.Wd;
+    if(u*u+v*v>1) return;
+    const vein = Math.abs(v)<0.12 ? 0.9 : 0.5+0.4*Math.sin(u*9+Math.abs(v)*6);
+    add(x,y,vein,PAL.leafDark,PAL.leafLight,0.3+vein*0.6,1.4+Math.random()*0.8);
+  });
+}
+
+// --- wrapping paper: soft cone, back sheet rises above the flowers
+function paper(x,y,front){
+  const t=(y-150)/(1185-150);
+  const half = 410*(1-t)+55*t;
+  if(t<0||t>1||Math.abs(x-540)>half) return;
+  if(!front && y<170+50*Math.abs(Math.sin((x-540)/70))) return; // wavy crinkled top edge
+  const fold = 0.5+0.5*Math.sin((x-540)/half*5 + t*3) * (0.6+0.4*Math.sin(y/23));
+  const edge = 1-Math.abs(x-540)/half;
+  add(x,y,0.08+fold*0.35,PAL.wrapDark,PAL.wrapLight,0.15+fold*0.55+edge*0.2,front?0.2+(1-t)*0.8:1.0+(1-t)*0.6);
+}
+cells(120,150,960,1185,(x,y)=>paper(x,y,false));
+
+// --- peonies: round cupped heads, shaded like balls, with petal seams
+const peonies = [
+  {x:360,y:330,R:110,tone:0.75},{x:540,y:290,R:120,tone:0.85},{x:715,y:320,R:110,tone:0.9},
+  {x:430,y:470,R:125,tone:0.7},{x:650,y:460,R:120,tone:0.95},
+  {x:330,y:590,R:105,tone:1.0},{x:530,y:620,R:120,tone:1.05},{x:730,y:590,R:105,tone:0.85}
+];
+for(const f of peonies){
+  const turn = rnd(0,6.28);
+  cells(f.x-f.R,f.y-f.R,f.x+f.R,f.y+f.R,(x,y)=>{
+    const dx=(x-f.x)/f.R, dy=(y-f.y)/(f.R*0.9), d=Math.hypot(dx,dy);
+    if(d>1) return;
+    const nz=Math.sqrt(1-d*d);
+    const light = Math.max(0,-0.45*dx-0.55*dy+0.7*nz);           // light from top-left
+    const th=Math.atan2(dy,dx)+turn;
+    const ring = Math.floor(d*3.2);                                  // 3-4 layers of petals
+    const lobe = Math.abs(Math.cos(th*(3+ring)*0.5 + ring*1.3));     // petals within a layer
+    const seam = lobe<0.12 || Math.abs(d*3.2-ring-0.9*(1-lobe*lobe))<0.08; // petal outlines
+    const b = seam ? 0.02 : 0.45+0.55*light;
+    add(x,y,b,PAL.peonyDark,PAL.peonyLight,seam?0:(0.15+0.9*light)*f.tone,2.0+d*0.8+Math.random()*0.3);
+  });
+}
+
+// --- front sheet of paper hugs the lower flowers
+cells(180,640,900,1185,(x,y)=>{ if(y>700+45*Math.cos((x-540)/160)) paper(x,y,true); });
+
+// --- bow
+const bowY = 880;
+function ring(cx,cy,rx,ry,th,delay){
+  cells(cx-rx-th,cy-ry-th,cx+rx+th,cy+ry+th,(x,y)=>{
+    const e=Math.hypot((x-cx)/rx,(y-cy)/ry);
+    if(Math.abs(e-1)*Math.min(rx,ry)>th) return;
+    const shine = 0.5+0.5*Math.sin(Math.atan2(y-cy,x-cx)*3);
+    add(x,y,0.5+shine*0.5,PAL.bowDark,PAL.bowLight,0.3+shine*0.7,delay);
+  });
+}
+ring(470,bowY-10,70,36,14,3.4); ring(610,bowY-10,70,36,14,3.4);
+cells(520,bowY-30,560,bowY+15,(x,y)=>add(x,y,0.95,PAL.bowDark,PAL.bowLight,1,3.4));
+for(const s of [-1,1]) for(let i=0;i<22;i++){
+  const y=bowY+10+i*CELL, x=540+s*(10+i*4.2+Math.sin(i/3)*8);
+  for(let k=-1;k<=1;k++) add(Math.round(x/CELL)*CELL+k*CELL,y,0.7,PAL.bowDark,PAL.bowLight,0.6+0.1*k,3.5+i*0.02);
+}
+
+// --- tag (drawn separately so the name stays readable)
+const TAG = {x:810,y:960,w:420,h:80,rot:-0.18,delay:3.8};
+
+// --- falling petals
+const petals = Array.from({length:34},()=>newPetal(true));
+function newPetal(init){
+  return {x:rnd(0,W), y:init?rnd(-200,1250):rnd(-200,-40), vy:rnd(25,60), sway:rnd(0.5,1.5),
+          ph:rnd(0,6.28), r:rnd(7,15), rot:rnd(0,6.28), vr:rnd(-1,1)};
+}
+
+// --- code panel text (scrolls)
+const CODE = `import numpy as np
+from bouquet import Peony, Leaf, Wrap, Bow, Tag
+
+NAME   = "${NAME}"
+WIDTH  = 1080
+HEIGHT = 1920
+FPS    = 60
+CELL   = 9
+RAMP   = " .,:-=+*o#%@"
+
+palette = {
+    "peony": {"dark": (210,  85, 145), "light": (255, 225, 238)},
+    "leaf":  {"dark": ( 25,  80,  45), "light": ( 80, 160,  95)},
+    "wrap":  {"dark": (120,  80,  90), "light": (245, 212, 212)},
+    "petal": (255, 190, 212),
+    "text":  (255, 214, 232),
+}
+
+def peony(cx, cy, R, turn):
+    for x, y in disc(cx, cy, R):
+        d     = dist(x, y, cx, cy) / R
+        light = shade_ball(x, y, cx, cy, R)   # soft round head
+        th    = angle(x, y, cx, cy) + turn
+        layer = int(d * 3.2)
+        lobe  = abs(np.cos(th * (3 + layer) / 2 + layer * 1.3))
+        yield x, y, 0.12 if seam(d, layer, lobe) else 0.35 + 0.6 * light
+
+bouquet = Bouquet(
+    peonies = [Peony(*p) for p in PEONIES],
+    leaves  = [Leaf(a) for a in (-1.95, -1.5, -1.1)],
+    wrap   = Wrap(top=200, bottom=1185),
+    bow    = Bow(y=880),
+    tag    = Tag(text="Special for " + NAME),
+)
+
+for frame in range(FPS * 15):
+    t = frame / FPS
+    bouquet.sway(0.025 * np.sin(t * 1.3))
+    bouquet.render(canvas, t)
+    petals.fall(dt=1 / FPS)
+
+# pink peonies that never fade — for ${NAME} 🩷
+`.split('\n');
+
+// --- render
+const ease = t=>1-Math.pow(1-Math.max(0,Math.min(1,t)),3);
+let start = performance.now();
+cv.addEventListener('click',()=>start=performance.now()); // click = replay
+
+function frame(now){
+  const t=(now-start)/1000;
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+
+  // faint red dust in background
+  ctx.fillStyle='rgba(255,60,110,0.12)';
+  for(let i=0;i<60;i++){ const x=(i*197.3+t*6)%W, y=(i*331.7+t*(4+i%5))%1300; ctx.fillRect(x,y,2,2); }
+
+  const sw = 0.025*Math.sin(t*1.3), c=Math.cos(sw), s=Math.sin(sw);
+  ctx.font=`bold ${CELL+3}px monospace`; ctx.textAlign='center'; ctx.textBaseline='middle';
+  const groups = new Map();
+  for(const p of pts){
+    const k=ease((t-p.delay)/1.1); if(k<=0) continue;
+    const dx=p.x-PIVOT.x, dy=p.y-PIVOT.y;
+    const tx=PIVOT.x+dx*c-dy*s, ty=PIVOT.y+dx*s+dy*c;
+    const x=p.sx+(tx-p.sx)*k, y=p.sy+(ty-p.sy)*k;
+    if(Math.random()<0.004) p.ch=RAMP[1+Math.floor(Math.random()*(RAMP.length-1))]; // twinkle
+    (groups.get(p.col)||groups.set(p.col,[]).get(p.col)).push(x,y,p.ch);
+  }
+  for(const [col,a] of groups){ ctx.fillStyle=col; for(let i=0;i<a.length;i+=3) ctx.fillText(a[i+2],a[i],a[i+1]); }
+
+  // tag + string
+  const tk=ease((t-TAG.delay)/1.0);
+  if(tk>0){
+    ctx.save(); ctx.globalAlpha=tk;
+    const ax=PIVOT.x+(TAG.x-PIVOT.x)*c-(TAG.y-PIVOT.y)*s, ay=PIVOT.y+(TAG.x-PIVOT.x)*s+(TAG.y-PIVOT.y)*c;
+    ctx.strokeStyle='rgba(220,220,230,0.8)'; ctx.lineWidth=2; ctx.setLineDash([4,5]);
+    ctx.beginPath(); ctx.moveTo(560,bowY); ctx.quadraticCurveTo(620,bowY+60,ax-TAG.w/2+8,ay); ctx.stroke(); ctx.setLineDash([]);
+    ctx.translate(ax,ay); ctx.rotate(TAG.rot+0.04*Math.sin(t*1.7));
+    ctx.fillStyle='#0b0b0f'; ctx.strokeStyle='rgb(235,235,245)'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.roundRect(-TAG.w/2,-TAG.h/2,TAG.w,TAG.h,10); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(-TAG.w/2+18,0,7,0,7); ctx.stroke();
+    ctx.fillStyle=`rgb(${PAL.text})`; ctx.font='bold 32px monospace';
+    ctx.textAlign='left'; // keep text steady while it types
+    ctx.fillText(LABEL.slice(0,Math.ceil(LABEL.length*ease((t-TAG.delay-0.3)/1.6))),-TAG.w/2+40,2);
+    ctx.restore();
+  }
+
+  // petals
+  const dt=1/60;
+  for(let i=0;i<petals.length;i++){
+    const p=petals[i];
+    p.y+=p.vy*dt; p.x+=Math.sin(t*p.sway+p.ph)*0.6; p.rot+=p.vr*dt;
+    if(p.y>1290) petals[i]=newPetal(false);
+    ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot);
+    ctx.fillStyle=`rgba(${PAL.petal},0.85)`; ctx.beginPath(); ctx.ellipse(0,0,p.r,p.r*0.6,0,0,7); ctx.fill();
+    ctx.restore();
+  }
+
+  // soft glow: blurred low-res copy added on top
+  gctx.clearRect(0,0,glow.width,glow.height); gctx.drawImage(cv,0,0,1080,1300,0,0,glow.width,1300/3);
+  ctx.save(); ctx.globalCompositeOperation='lighter'; ctx.filter='blur(8px)'; ctx.globalAlpha=0.7;
+  ctx.drawImage(glow,0,0,glow.width,1300/3,0,0,1080,1300); ctx.restore();
+
+  // code panel
+  const top=1330;
+  ctx.fillStyle='#000'; ctx.fillRect(0,top-10,W,H-top+10);
+  ctx.textAlign='left'; ctx.fillStyle='rgb(200,200,210)'; ctx.font='26px monospace';
+  ctx.fillText('// for '+NAME, 40, top+20);
+  ctx.save(); ctx.beginPath(); ctx.rect(0,top+50,W,H-top-60); ctx.clip();
+  ctx.font='19px monospace';
+  const lh=27, off=(t*14)%(CODE.length*lh);
+  for(let i=0;i<CODE.length*2;i++){
+    const y=top+80+i*lh-off; if(y<top+40||y>H) continue;
+    const line=CODE[i%CODE.length];
+    ctx.fillStyle='rgb(80,80,90)'; ctx.fillText(String(i%CODE.length+1).padStart(3),40,y);
+    ctx.fillStyle=line.includes(NAME)?`rgb(${PAL.text})`:line.trim().startsWith('#')?'rgb(110,110,120)':'rgb(165,165,175)';
+    ctx.fillText(line,95,y);
+  }
+  ctx.restore();
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
